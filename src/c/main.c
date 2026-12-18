@@ -324,7 +324,7 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
               persist_write_int(KEY_BLUETOOTH_ALERT, t->value->uint8);
               flag_bluetooth_alert = t->value->uint8;
               is_buzz_enabled = 0;
-              bluetooth_handler(bluetooth_connection_service_peek());
+              bluetooth_handler(connection_service_peek_pebble_app_connection());
               is_buzz_enabled = 1;
          }  
         break;
@@ -543,9 +543,9 @@ void handle_init(void) {
   
   // initial bluetooth check
   is_buzz_enabled = 0;
-  bluetooth_handler(bluetooth_connection_service_peek());
+  bluetooth_handler(connection_service_peek_pebble_app_connection());
   is_buzz_enabled = 1;
-  bluetooth_connection_service_subscribe(bluetooth_handler);
+  connection_service_subscribe((ConnectionHandlers){ .pebble_app_connection_handler = bluetooth_handler });
   
   tick_timer_service_subscribe(MINUTE_UNIT, tick_handler);
   
@@ -577,7 +577,7 @@ void handle_deinit(void) {
   window_destroy(my_window);
   tick_timer_service_unsubscribe();
   battery_state_service_unsubscribe();
-  bluetooth_connection_service_unsubscribe();
+  connection_service_unsubscribe();
   #if defined(PBL_HEALTH)
     health_service_events_unsubscribe();
   #endif
