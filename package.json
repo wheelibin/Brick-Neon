@@ -1,8 +1,8 @@
 {
     "author": "yuri@galanter.net",
     "dependencies": {
-        "pebble-effect-layer": "^1.4.0",
-        "@rebble/clay": "^1.1.0"
+        "@rebble/clay": "^1.1.0",
+        "pebble-effect-layer": "^1.5.0"
     },
     "keywords": [],
     "name": "brick-neon",
@@ -52,7 +52,8 @@
                     "file": "fonts/Neon.ttf",
                     "name": "NEON_72",
                     "targetPlatforms": [
-                        "emery"
+                        "emery",
+                        "gabbro"
                     ],
                     "type": "font"
                 },
@@ -60,7 +61,8 @@
                     "file": "fonts/Neon.ttf",
                     "name": "NEON_30",
                     "targetPlatforms": [
-                        "emery"
+                        "emery",
+                        "gabbro"
                     ],
                     "trackingAdjust": 1,
                     "type": "font"
@@ -69,7 +71,8 @@
                     "file": "fonts/Neon.ttf",
                     "name": "NEON_24",
                     "targetPlatforms": [
-                        "emery"
+                        "emery",
+                        "gabbro"
                     ],
                     "trackingAdjust": 1,
                     "type": "font"
@@ -80,7 +83,8 @@
                     "targetPlatforms": [
                         "basalt",
                         "chalk",
-                        "emery"
+                        "emery",
+                        "gabbro"
                     ],
                     "type": "bitmap"
                 },
@@ -104,7 +108,8 @@
             "basalt",
             "chalk",
             "diorite",
-            "emery"
+            "emery",
+            "gabbro"
         ],
         "uuid": "583b052b-063b-4e26-80ed-791e80edeac3",
         "watchapp": {

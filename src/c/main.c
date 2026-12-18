@@ -41,6 +41,19 @@ int16_t info_ref_w; // rendered width of "100%"
 BitmapLayer *emery_bottom_cover;
 #endif
 
+#ifdef PBL_ROUND
+// ponytail: pebble-effect-layer reads off-screen pixels on round displays as white, so the
+// white-text glows (dow/date/info) bleed onto the rim. This ring hides it; drop it if the library is fixed.
+#define RIM_COVER_PX 3
+Layer *rim_cover;
+
+static void rim_cover_update(Layer *layer, GContext *ctx) {
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  // start 2px outside the screen: the display shows a slightly larger circle than fill_radial covers
+  graphics_fill_radial(ctx, grect_inset(layer_get_bounds(layer), GEdgeInsets(-2)), GOvalScaleModeFitCircle, RIM_COVER_PX + 2, 0, TRIG_MAX_ANGLE);
+}
+#endif
+
 BitmapLayer *logo_layer;
 GBitmap *logo_bitmap;
 
@@ -383,6 +396,18 @@ static void window_load(Window *window) {
     dow_font_id        = RESOURCE_ID_NEON_30;
     date_font_id       = RESOURCE_ID_NEON_30;
     info_font_id    = RESOURCE_ID_NEON_24;
+  #elif defined(PBL_PLATFORM_GABBRO) // Round 2, 260x260: Chalk layout scaled up, Emery fonts
+    logo_rect          = GRect(window_bound.size.w/2 - 115/2, 26, 115, 30);
+    time_rect          = GRect(0, 50, window_bound.size.w, 75);
+    dow_rect           = GRect(0, 134, window_bound.size.w, 38);
+    date_rect          = GRect(0, 170, window_bound.size.w, 38);
+    info_rect          = GRect(window_bound.size.w/2 - 30, 207, 60, 26);
+    left_line_rect     = GRect(window_bound.origin.x + 4, 220, window_bound.size.w/2 - 35, 2);
+    right_line_rect    = GRect(window_bound.size.w/2 + 31, 220, window_bound.size.w/2 - 35, 2);
+    time_font_id       = RESOURCE_ID_NEON_72;
+    dow_font_id        = RESOURCE_ID_NEON_30;
+    date_font_id       = RESOURCE_ID_NEON_30;
+    info_font_id       = RESOURCE_ID_NEON_24;
   #else
     logo_rect          = PBL_IF_RECT_ELSE(GRect(14, 1, 115, 35), GRect(36, 18, 115, 35));
     time_rect          = PBL_IF_RECT_ELSE(GRect(0, 25, window_bound.size.w, 55), GRect(0, 38, window_bound.size.w, 55));
@@ -482,6 +507,12 @@ static void window_load(Window *window) {
      #endif
   #endif
 
+  #ifdef PBL_ROUND
+    rim_cover = layer_create(window_bound);
+    layer_set_update_proc(rim_cover, rim_cover_update);
+    layer_add_child(window_layer, rim_cover);
+  #endif
+
 
 }
 
@@ -501,6 +532,9 @@ static void window_unload(Window *window) {
    effect_layer_destroy(back_effect);
    #ifdef PBL_PLATFORM_EMERY
      bitmap_layer_destroy(emery_bottom_cover);
+   #endif
+   #ifdef PBL_ROUND
+     layer_destroy(rim_cover);
    #endif
 }
 
