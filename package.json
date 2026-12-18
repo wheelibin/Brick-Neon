@@ -1,13 +1,15 @@
 {
     "author": "yuri@galanter.net",
     "dependencies": {
-        "pebble-effect-layer": "^1.4.0"
+        "pebble-effect-layer": "^1.4.0",
+        "@rebble/clay": "^1.1.0"
     },
     "keywords": [],
     "name": "brick-neon",
     "pebble": {
         "capabilities": [
-            "configurable"
+            "configurable",
+            "health"
         ],
         "displayName": "Brick Neon",
         "enableMultiJS": true,
@@ -15,7 +17,8 @@
             "KEY_BLUETOOTH_ALERT": 7,
             "KEY_DATE_FORMAT": 5,
             "KEY_HOURS_MINUTES_SEPARATOR": 4,
-            "KEY_LANGUAGE": 10
+            "KEY_LANGUAGE": 10,
+            "KEY_INFO_DISPLAY": 11
         },
         "projectType": "native",
         "resources": {

@@ -19,15 +19,23 @@ uint8_t date_length; //calculated date length
 
 char s_time[] = "88.44mm"; //test
 char s_dow[] = "WEDNESDAY     "; //test  
-char s_battery[] = "100%"; //test
+char s_info[12] = "100%"; //test (also holds step count)
 
-uint8_t flag_hoursMinutesSeparator, flag_dateFormat, flag_bluetooth_alert, flag_language, is_buzz_enabled;
+uint8_t flag_hoursMinutesSeparator, flag_dateFormat, flag_bluetooth_alert, flag_language, flag_info_display, is_buzz_enabled;
 
-TextLayer *time_layer, *dow_layer, *date_layer, *battery_layer;
-EffectLayer *time_effect, *dow_effect, *date_effect, *back_effect, *battery_effect, *logo_effect;
-EffectOffset time_offset, dow_offset, date_offset, battery_offset, logo_offset;
+// steps only exist where Pebble Health does (not Aplite)
+#define SHOW_STEPS PBL_IF_HEALTH_ELSE(flag_info_display == 1, false)
+#ifndef PBL_HEALTH
+  #define health_handler(e, c) // no-op without Health
+#endif
+
+TextLayer *time_layer, *dow_layer, *date_layer, *info_layer;
+EffectLayer *time_effect, *dow_effect, *date_effect, *back_effect, *info_effect, *logo_effect;
+EffectOffset time_offset, dow_offset, date_offset, info_offset, logo_offset;
 EffectMask back_mask;
 BitmapLayer *left_line, *right_line;
+GRect left_line_base, right_line_base; // line positions sized for "100%"
+int16_t info_ref_w; // rendered width of "100%"
 
 #ifdef PBL_PLATFORM_EMERY
 BitmapLayer *emery_bottom_cover;
@@ -90,9 +98,54 @@ static void bluetooth_handler(bool state) {
 }
 
 
+// sets info text; if it's wider than "100%" (e.g. 5-digit steps), shortens both lines to make room
+static void set_info_text(void) {
+  text_layer_set_text(info_layer, s_info);
+  int16_t extra = (text_layer_get_content_size(info_layer).w - info_ref_w + 1) / 2;
+  extra = extra > 0 ? extra + 3 : 0; // +3px breathing room so lines don't touch the digits
+  GRect l = left_line_base, r = right_line_base;
+  l.size.w -= extra;
+  r.origin.x += extra;
+  r.size.w -= extra;
+  layer_set_frame(bitmap_layer_get_layer(left_line), l);
+  layer_set_frame(bitmap_layer_get_layer(right_line), r);
+}
+
+
+#if defined(PBL_HEALTH)
+// thousands separator: face Language setting first, else watch language (Pebble libc has no localeconv)
+static char thousands_sep(void) {
+  switch (flag_language) {
+    case LANG_SWEDISH: case LANG_NORVEGIAN: case LANG_RUSSIAN: return ' ';
+    case LANG_ITALIAN: case LANG_DUTCH: case LANG_CATALAN: return '.';
+    case LANG_MALAY: return ',';
+  }
+  const char *loc = i18n_get_system_locale();
+  if (!strncmp(loc, "de", 2) || !strncmp(loc, "es", 2) || !strncmp(loc, "it", 2) || !strncmp(loc, "pt", 2)) return '.';
+  if (!strncmp(loc, "fr", 2)) return ' ';
+  return ',';
+}
+
+static void health_handler(HealthEventType event, void *context) {
+  if (!SHOW_STEPS) return;
+  int steps = (int)health_service_sum_today(HealthMetricStepCount);
+  if (steps < 1000) {
+    snprintf(s_info, sizeof(s_info), "%d", steps);
+  } else {
+    // ponytail: one separator only, fine up to 999,999 steps/day
+    snprintf(s_info, sizeof(s_info), "%d%c%03d", steps / 1000, thousands_sep(), steps % 1000);
+  }
+  set_info_text();
+}
+#endif
+
+
 static void battery_handler(BatteryChargeState state) {
-  snprintf(s_battery, sizeof("100%"), "%d%%", state.charge_percent);
-  text_layer_set_text(battery_layer, s_battery);
+  // battery still drives the neon colours even when steps are shown
+  if (!SHOW_STEPS) {
+    snprintf(s_info, sizeof(s_info), "%d%%", state.charge_percent);
+    set_info_text();
+  }
   
   #ifdef PBL_COLOR
   
@@ -112,7 +165,7 @@ static void battery_handler(BatteryChargeState state) {
          default: battery_color = GColorMagenta; battery_text_color = GColorRichBrilliantLavender; date_color = GColorChromeYellow; break;
      }
        text_layer_set_text_color(time_layer, battery_text_color);
-       battery_offset.offset_color = battery_color;
+       info_offset.offset_color = battery_color;
        time_offset.offset_color = battery_color;
        time_offset.orig_color = battery_text_color;
        date_offset.offset_color = date_color;
@@ -280,7 +333,16 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
           persist_write_int(KEY_LANGUAGE, t->value->int32);
           flag_language = t->value->int32;
           need_time = 1;
+          health_handler(HealthEventMovementUpdate, NULL); // re-format steps separator
         }  
+        break;
+      case KEY_INFO_DISPLAY:
+        if (t->value->int32 != flag_info_display) {
+          persist_write_int(KEY_INFO_DISPLAY, t->value->int32);
+          flag_info_display = t->value->int32;
+          battery_handler(battery_state_service_peek());
+          health_handler(HealthEventMovementUpdate, NULL);
+        }
         break;
       
       }   
@@ -305,34 +367,34 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
 static void window_load(Window *window) {
 
   // Per-platform layout (Emery gets its own native 200x228 design).
-  GRect logo_rect, time_rect, dow_rect, date_rect, battery_rect;
+  GRect logo_rect, time_rect, dow_rect, date_rect, info_rect;
   GRect left_line_rect, right_line_rect;
-  uint32_t time_font_id, dow_font_id, date_font_id, battery_font_id;
+  uint32_t time_font_id, dow_font_id, date_font_id, info_font_id;
 
   #ifdef PBL_PLATFORM_EMERY
     logo_rect          = GRect(42, 4, 115, 30);
     time_rect          = GRect(0, 28, window_bound.size.w, 75);
     dow_rect           = GRect(0, 122, window_bound.size.w, 38);
     date_rect          = GRect(0, 163, window_bound.size.w, 38);
-    battery_rect       = GRect(window_bound.size.w/2 - 30, 199, 60, 26);
+    info_rect       = GRect(window_bound.size.w/2 - 30, 199, 60, 26);
     left_line_rect     = GRect(window_bound.origin.x + 4, 212, window_bound.size.w/2 - 35, 2);
     right_line_rect    = GRect(window_bound.size.w/2 + 31, 212, window_bound.size.w/2 - 35, 2);
     time_font_id       = RESOURCE_ID_NEON_72;
     dow_font_id        = RESOURCE_ID_NEON_30;
     date_font_id       = RESOURCE_ID_NEON_30;
-    battery_font_id    = RESOURCE_ID_NEON_24;
+    info_font_id    = RESOURCE_ID_NEON_24;
   #else
     logo_rect          = PBL_IF_RECT_ELSE(GRect(14, 1, 115, 35), GRect(36, 18, 115, 35));
     time_rect          = PBL_IF_RECT_ELSE(GRect(0, 25, window_bound.size.w, 55), GRect(0, 38, window_bound.size.w, 55));
     dow_rect           = PBL_IF_RECT_ELSE(GRect(0, 90, window_bound.size.w, 30), GRect(0, 94, window_bound.size.w, 30));
     date_rect          = GRect(0, 120, window_bound.size.w, 30);
-    battery_rect       = GRect(window_bound.size.w/2 - 47/2, 147, 47, 20);
+    info_rect       = GRect(window_bound.size.w/2 - 47/2, 147, 47, 20);
     left_line_rect     = GRect(window_bound.origin.x + 4, 157, window_bound.size.w/2 - 28, 2);
     right_line_rect    = GRect(window_bound.size.w/2 + 25, 157, window_bound.size.w/2 - 30, 2);
     time_font_id       = RESOURCE_ID_NEON_53;
     dow_font_id        = RESOURCE_ID_NEON_22;
     date_font_id       = PBL_IF_RECT_ELSE(RESOURCE_ID_NEON_22, RESOURCE_ID_NEON_20);
-    battery_font_id    = RESOURCE_ID_NEON_18;
+    info_font_id    = RESOURCE_ID_NEON_18;
   #endif
 
   //creating Pebble Logo
@@ -354,10 +416,15 @@ static void window_load(Window *window) {
   // creating date layer with effects
   date_layer = create_text_layer(date_rect, date_font_id, GTextAlignmentCenter);
 
-  // creating battery layer with effects
-  battery_layer = create_text_layer(battery_rect, battery_font_id, GTextAlignmentCenter);
+  // creating info layer (battery or steps) with effects
+  // widened symmetrically so longer step counts aren't clipped; centre stays put
+  info_layer = create_text_layer(grect_inset(info_rect, GEdgeInsets(0, -40)), info_font_id, GTextAlignmentCenter);
+  text_layer_set_text(info_layer, "100%");
+  info_ref_w = text_layer_get_content_size(info_layer).w;
+  left_line_base = left_line_rect;
+  right_line_base = right_line_rect;
 
-  //creating lines for surrounding battery percentage
+  //creating lines surrounding the info text
   left_line = bitmap_layer_create(left_line_rect);
   bitmap_layer_set_background_color(left_line, GColorWhite);
   layer_add_child(window_layer, bitmap_layer_get_layer(left_line));
@@ -393,11 +460,11 @@ static void window_load(Window *window) {
     effect_layer_add_effect(date_effect, effect_blur, (void *)1);
     layer_add_child(window_layer, effect_layer_get_layer(date_effect));
 
-    battery_effect = effect_layer_create(GRect(0, battery_rect.origin.y, window_bound.size.w, battery_rect.size.h));
-    battery_offset = (EffectOffset){.orig_color = GColorWhite, .offset_color = GColorGreen, .offset_x = 1, .offset_y = 1 };
-    effect_layer_add_effect(battery_effect, effect_outline, &battery_offset);
-    effect_layer_add_effect(battery_effect, effect_blur, (void *)1);
-    layer_add_child(window_layer, effect_layer_get_layer(battery_effect));
+    info_effect = effect_layer_create(GRect(0, info_rect.origin.y, window_bound.size.w, info_rect.size.h));
+    info_offset = (EffectOffset){.orig_color = GColorWhite, .offset_color = GColorGreen, .offset_x = 1, .offset_y = 1 };
+    effect_layer_add_effect(info_effect, effect_outline, &info_offset);
+    effect_layer_add_effect(info_effect, effect_blur, (void *)1);
+    layer_add_child(window_layer, effect_layer_get_layer(info_effect));
 
 
      back_effect = effect_layer_create(window_bound);
@@ -422,14 +489,14 @@ static void window_unload(Window *window) {
    text_layer_destroy(time_layer);
    text_layer_destroy(dow_layer);
    text_layer_destroy(date_layer);
-   text_layer_destroy(battery_layer);
+   text_layer_destroy(info_layer);
    bitmap_layer_destroy(logo_layer);
    bitmap_layer_destroy(left_line);
    bitmap_layer_destroy(right_line);
    effect_layer_destroy(time_effect);
    effect_layer_destroy(dow_effect);
    effect_layer_destroy(date_effect);
-   effect_layer_destroy(battery_effect);
+   effect_layer_destroy(info_effect);
    if (back_mask.bitmap_background) gbitmap_destroy(back_mask.bitmap_background);
    effect_layer_destroy(back_effect);
    #ifdef PBL_PLATFORM_EMERY
@@ -472,6 +539,7 @@ void handle_init(void) {
   flag_dateFormat = persist_exists(KEY_DATE_FORMAT)? persist_read_int(KEY_DATE_FORMAT) : 0;
   flag_language = persist_exists(KEY_LANGUAGE)? persist_read_int(KEY_LANGUAGE) : LANG_DEFAULT;
   flag_bluetooth_alert = persist_exists(KEY_BLUETOOTH_ALERT)? persist_read_int(KEY_BLUETOOTH_ALERT) : BLUETOOTH_ALERT_WEAK;
+  flag_info_display = persist_exists(KEY_INFO_DISPLAY)? persist_read_int(KEY_INFO_DISPLAY) : 0;
   
   // initial bluetooth check
   is_buzz_enabled = 0;
@@ -491,6 +559,11 @@ void handle_init(void) {
   //getting battery info
   battery_state_service_subscribe(battery_handler);
   battery_handler(battery_state_service_peek());
+
+  #if defined(PBL_HEALTH)
+    health_service_events_subscribe(health_handler, NULL); // fails quietly if Health is off; steps then read 0
+    health_handler(HealthEventMovementUpdate, NULL);
+  #endif
   
   // Register callbacks
   app_message_register_inbox_received(inbox_received_callback);
@@ -505,6 +578,9 @@ void handle_deinit(void) {
   tick_timer_service_unsubscribe();
   battery_state_service_unsubscribe();
   bluetooth_connection_service_unsubscribe();
+  #if defined(PBL_HEALTH)
+    health_service_events_unsubscribe();
+  #endif
   app_message_deregister_callbacks();
   #ifndef PBL_SDK_2
     app_focus_service_unsubscribe();

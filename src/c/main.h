@@ -14,6 +14,7 @@
   #define BLUETOOTH_ALERT_DOUBLE 5
 
 #define KEY_LANGUAGE 10
+#define KEY_INFO_DISPLAY 11 // 0 = battery, 1 = steps
   
 // bluetooth vibe patterns
 const VibePattern VIBE_PATTERN_WEAK = {
